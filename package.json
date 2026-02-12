@@ -1,0 +1,18 @@
+{
+  "name": "branch-capture-demo",
+  "version": "1.0.0",
+  "description": "Privacy-first bookmarklet and manual capture flow for branch tracking",
+  "main": "server/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "nodemon server/index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}
