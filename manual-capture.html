@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Manual Branch Capture</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 2rem; background: #f7f7fb; color: #1f2937; }
+    .card { max-width: 860px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 1.25rem; box-shadow: 0 2px 12px rgba(0,0,0,0.08); }
+    h1 { margin-top: 0; }
+    textarea { width: 100%; min-height: 180px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    button { border: none; background: #2563eb; color: #fff; padding: .55rem .9rem; border-radius: 8px; cursor: pointer; }
+    button.secondary { background: #4b5563; }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    .row { margin-top: 1rem; display: flex; gap: .6rem; flex-wrap: wrap; }
+    .notice { background: #fff7ed; border: 1px solid #fed7aa; padding: .65rem .8rem; border-radius: 8px; margin-bottom: 1rem; }
+    .preview { background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 8px; padding: .8rem; margin-top: 1rem; white-space: pre-wrap; }
+    .status { margin-top: 1rem; padding: .6rem .75rem; border-radius: 8px; }
+    .ok { background: #ecfdf5; border: 1px solid #6ee7b7; }
+    .err { background: #fef2f2; border: 1px solid #fca5a5; }
+    label { font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Manual Capture</h1>
+    <p>Use this fallback page when the bookmarklet cannot POST directly (CORS/network/server-offline issues).</p>
+    <p class="notice"><strong>Privacy:</strong> This capture sends only a short snippet, the page URL, and an optional title to the Branch Tracker endpoint. Do not send private or sensitive content.</p>
+
+    <label for="jsonInput">Paste capture JSON</label>
+    <textarea id="jsonInput" placeholder='{"url":"https://chat.openai.com/...","snippet":"short text"}'></textarea>
+
+    <div class="row">
+      <button id="parseBtn" type="button">Parse & Preview</button>
+      <button id="submitBtn" type="button" disabled>Confirm & Submit</button>
+      <button id="sampleBtn" class="secondary" type="button">Insert Sample</button>
+    </div>
+
+    <div id="preview" class="preview" hidden></div>
+    <div id="status" class="status" hidden></div>
+  </main>
+
+  <script>
+    const jsonInput = document.getElementById('jsonInput');
+    const parseBtn = document.getElementById('parseBtn');
+    const submitBtn = document.getElementById('submitBtn');
+    const sampleBtn = document.getElementById('sampleBtn');
+    const preview = document.getElementById('preview');
+    const status = document.getElementById('status');
+
+    let parsedPayload = null;
+
+    function setStatus(message, type) {
+      status.hidden = false;
+      status.textContent = message;
+      status.className = `status ${type}`;
+    }
+
+    function clearStatus() {
+      status.hidden = true;
+      status.textContent = '';
+      status.className = 'status';
+    }
+
+    function validateCapture(payload) {
+      const errors = [];
+      if (!payload || typeof payload !== 'object') {
+        errors.push('Input must be a JSON object.');
+        return errors;
+      }
+
+      if (!payload.url || typeof payload.url !== 'string' || !payload.url.trim()) {
+        errors.push('Field "url" is required.');
+      }
+
+      if (payload.snippet && typeof payload.snippet !== 'string') {
+        errors.push('Field "snippet" must be a string if provided.');
+      }
+
+      if (payload.title && typeof payload.title !== 'string') {
+        errors.push('Field "title" must be a string if provided.');
+      }
+
+      return errors;
+    }
+
+    function renderPreview(payload) {
+      const display = {
+        parentId: payload.parentId || '(none)',
+        url: payload.url,
+        title: payload.title || '(none)',
+        snippet: (payload.snippet || '').slice(0, 200) || '(none)',
+        createdAt: payload.createdAt || '(will default to now)'
+      };
+
+      preview.hidden = false;
+      preview.textContent = JSON.stringify(display, null, 2);
+    }
+
+    parseBtn.addEventListener('click', () => {
+      clearStatus();
+      parsedPayload = null;
+      submitBtn.disabled = true;
+
+      try {
+        const payload = JSON.parse(jsonInput.value);
+        const errors = validateCapture(payload);
+
+        if (errors.length) {
+          preview.hidden = true;
+          return setStatus(errors.join(' '), 'err');
+        }
+
+        if (typeof payload.snippet === 'string') {
+          payload.snippet = payload.snippet.trim().slice(0, 200);
+        }
+
+        parsedPayload = payload;
+        renderPreview(parsedPayload);
+        submitBtn.disabled = false;
+        setStatus('Payload parsed and validated. Confirm to submit.', 'ok');
+      } catch (error) {
+        preview.hidden = true;
+        setStatus(`Invalid JSON: ${error.message}`, 'err');
+      }
+    });
+
+    submitBtn.addEventListener('click', async () => {
+      clearStatus();
+      if (!parsedPayload) {
+        return setStatus('Parse a payload first.', 'err');
+      }
+
+      try {
+        const response = await fetch('/api/capture-branch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(parsedPayload)
+        });
+
+        const body = await response.json();
+        if (!response.ok) {
+          throw new Error(body.error ? `${body.error}: ${(body.details || []).join('; ')}` : 'Request failed');
+        }
+
+        setStatus(`Capture saved. New node id: ${body.id}`, 'ok');
+      } catch (error) {
+        setStatus(`Submit failed: ${error.message}`, 'err');
+      }
+    });
+
+    sampleBtn.addEventListener('click', () => {
+      jsonInput.value = JSON.stringify({
+        parentId: 'root',
+        url: 'https://chat.openai.com/c/abcdef-1234',
+        title: 'Branch — 2026-02-11 21:00',
+        snippet: 'When pulling knees to chest pain starts — sudden and intolerable...',
+        createdAt: '2026-02-11T21:35:00.000Z'
+      }, null, 2);
+      preview.hidden = true;
+      clearStatus();
+      submitBtn.disabled = true;
+      parsedPayload = null;
+    });
+  </script>
+</body>
+</html>
